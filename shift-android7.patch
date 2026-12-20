@@ -1,0 +1,139 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 79dbbcb..5073563 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -55,9 +55,9 @@ android {
+ 
+     defaultConfig {
+         applicationId = "app.shift.player"
+-        // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
++        // 24 (Android 7.0) for older phones; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+-        minSdk = 26
++        minSdk = 24
+         targetSdk = 36
+         versionCode = rootProject.extra["shiftVersionCode"] as Int
+         versionName = rootProject.extra["shiftVersionName"] as String
+@@ -224,6 +224,8 @@ android {
+     compileOptions {
+         sourceCompatibility = JavaVersion.VERSION_17
+         targetCompatibility = JavaVersion.VERSION_17
++        // java.time (stats, replay, backup) is API 26+; desugaring backports it to Android 7.
++        isCoreLibraryDesugaringEnabled = true
+     }
+     packaging {
+         // The Automix and iroh P2P engines ship as on-demand add-ons
+@@ -274,6 +276,7 @@ kotlin {
+ }
+ 
+ dependencies {
++    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+     implementation(project(":shared"))
+     implementation(project(":sharedUi"))
+ 
+diff --git a/app/src/main/java/app/shift/player/data/webdav/WebDavUploadNotifications.kt b/app/src/main/java/app/shift/player/data/webdav/WebDavUploadNotifications.kt
+index 3b62727..d7f2aa0 100644
+--- a/app/src/main/java/app/shift/player/data/webdav/WebDavUploadNotifications.kt
++++ b/app/src/main/java/app/shift/player/data/webdav/WebDavUploadNotifications.kt
+@@ -3,6 +3,7 @@ package app.shift.player.data.webdav
+ import android.app.NotificationChannel
+ import android.app.NotificationManager
+ import android.content.Context
++import android.os.Build
+ import androidx.core.app.NotificationCompat
+ import app.shift.player.R
+ import app.shift.player.data.model.Song
+@@ -88,16 +89,19 @@ object WebDavUploadNotifications {
+     private fun post(context: Context, notification: android.app.Notification) {
+         runCatching {
+             val manager = context.getSystemService(NotificationManager::class.java) ?: return
+-            manager.createNotificationChannel(
+-                NotificationChannel(
+-                    CHANNEL_ID,
+-                    context.getString(R.string.upload_channel_name),
+-                    NotificationManager.IMPORTANCE_LOW,
+-                ).apply {
+-                    description = context.getString(R.string.upload_channel_description)
+-                    setShowBadge(false)
+-                },
+-            )
++            // Notification channels exist from Android 8.0; older versions need none.
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                manager.createNotificationChannel(
++                    NotificationChannel(
++                        CHANNEL_ID,
++                        context.getString(R.string.upload_channel_name),
++                        NotificationManager.IMPORTANCE_LOW,
++                    ).apply {
++                        description = context.getString(R.string.upload_channel_description)
++                        setShowBadge(false)
++                    },
++                )
++            }
+             manager.notify(NOTIFICATION_ID, notification)
+         }
+     }
+diff --git a/app/src/main/java/app/shift/player/download/DownloadService.kt b/app/src/main/java/app/shift/player/download/DownloadService.kt
+index d796947..48ea553 100644
+--- a/app/src/main/java/app/shift/player/download/DownloadService.kt
++++ b/app/src/main/java/app/shift/player/download/DownloadService.kt
+@@ -239,6 +239,8 @@ class DownloadService : Service() {
+     }
+ 
+     private fun createChannel() {
++        // Notification channels exist from Android 8.0; older versions need none.
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+         val manager = getSystemService(NotificationManager::class.java) ?: return
+         manager.createNotificationChannel(
+             NotificationChannel(
+diff --git a/app/src/main/java/app/shift/player/playback/audio/bitperfect/DirectAudioTrackTransport.kt b/app/src/main/java/app/shift/player/playback/audio/bitperfect/DirectAudioTrackTransport.kt
+index f915d15..68b67b4 100644
+--- a/app/src/main/java/app/shift/player/playback/audio/bitperfect/DirectAudioTrackTransport.kt
++++ b/app/src/main/java/app/shift/player/playback/audio/bitperfect/DirectAudioTrackTransport.kt
+@@ -173,7 +173,12 @@ internal class DirectAudioTrackTransport private constructor(
+                     .setAudioAttributes(ATTRIBUTES)
+                     .setAudioFormat(audioFormat)
+                     .setTransferMode(AudioTrack.MODE_STREAM)
+-                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE)
++                    .apply {
++                        // PERFORMANCE_MODE_NONE is already the default; setting it needs Android 8.0.
++                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                            setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE)
++                        }
++                    }
+                     .setBufferSizeInBytes(bufferBytes)
+                     .build()
+                 track = built
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher.xml b/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+similarity index 100%
+rename from app/src/main/res/mipmap-anydpi/ic_launcher.xml
+rename to app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml b/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+similarity index 100%
+rename from app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+rename to app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+diff --git a/shared/build.gradle.kts b/shared/build.gradle.kts
+index 4a6917b..5f2a0a1 100644
+--- a/shared/build.gradle.kts
++++ b/shared/build.gradle.kts
+@@ -66,6 +66,6 @@ android {
+     // manifest merger reads as targetSdk < 4 and answers by granting every app
+     // that depends on it READ_PHONE_STATE — a permission nothing here uses.
+     defaultConfig {
+-        minSdk = 26
++        minSdk = 24
+     }
+ }
+diff --git a/sharedUi/build.gradle.kts b/sharedUi/build.gradle.kts
+index 142f3ed..80fc35a 100644
+--- a/sharedUi/build.gradle.kts
++++ b/sharedUi/build.gradle.kts
+@@ -84,7 +84,7 @@ android {
+     namespace = "app.shift.player.sharedui"
+     compileSdk { version = release(37) { minorApiLevel = 1 } }
+     defaultConfig {
+-        minSdk = 26
++        minSdk = 24
+     }
+ }
+ 
