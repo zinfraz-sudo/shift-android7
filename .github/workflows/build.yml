@@ -1,0 +1,73 @@
+name: Build Shift for Android 7
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      # Your own repository: holds shift-android7.patch
+      - name: Get the patch
+        uses: actions/checkout@v4
+        with:
+          path: mine
+
+      # The original Shift source, version 1.2.1
+      - name: Get Shift v1.2.1
+        uses: actions/checkout@v4
+        with:
+          repository: isaiahscape/shift
+          ref: v1.2.1
+          path: src
+
+      - name: Apply the Android 7 patch
+        run: |
+          cd src
+          git apply --verbose ../mine/shift-android7.patch
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android NDK
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --install "ndk;27.0.12077973"
+
+      - name: Lint (lists API 26+ calls, does not stop the build)
+        continue-on-error: true
+        working-directory: src
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:lintProdDebug -Pshift.bundleWear=false --stacktrace
+
+      - name: Build debug APK
+        working-directory: src
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleProdDebug -Pshift.bundleWear=false --stacktrace
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: shift-android7-apks
+          path: src/app/build/outputs/apk/prod/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: |
+            src/app/build/reports/lint-results-*.html
+            src/app/build/reports/lint-results-*.txt
+          if-no-files-found: ignore
